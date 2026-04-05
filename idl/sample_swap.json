@@ -1,0 +1,123 @@
+{
+  "version": "0.1.0",
+  "name": "sample_swap",
+  "instructions": [
+    {
+      "name": "initialize",
+      "accounts": [
+        { "name": "authority", "isMut": true, "isSigner": true },
+        { "name": "pool", "isMut": true, "isSigner": false },
+        { "name": "tokenMintA", "isMut": false, "isSigner": false },
+        { "name": "tokenMintB", "isMut": false, "isSigner": false },
+        { "name": "systemProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "fee", "type": "u64" },
+        { "name": "bump", "type": "u8" }
+      ]
+    },
+    {
+      "name": "swap",
+      "accounts": [
+        { "name": "user", "isMut": false, "isSigner": true },
+        { "name": "pool", "isMut": true, "isSigner": false },
+        { "name": "userTokenA", "isMut": true, "isSigner": false },
+        { "name": "userTokenB", "isMut": true, "isSigner": false },
+        { "name": "vaultA", "isMut": true, "isSigner": false },
+        { "name": "vaultB", "isMut": true, "isSigner": false },
+        { "name": "tokenProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "amountIn", "type": "u64" },
+        { "name": "minAmountOut", "type": "u64" },
+        { "name": "direction", "type": { "defined": "SwapDirection" } }
+      ]
+    },
+    {
+      "name": "addLiquidity",
+      "accounts": [
+        { "name": "provider", "isMut": false, "isSigner": true },
+        { "name": "pool", "isMut": true, "isSigner": false },
+        { "name": "providerTokenA", "isMut": true, "isSigner": false },
+        { "name": "providerTokenB", "isMut": true, "isSigner": false },
+        { "name": "vaultA", "isMut": true, "isSigner": false },
+        { "name": "vaultB", "isMut": true, "isSigner": false },
+        { "name": "lpMint", "isMut": true, "isSigner": false },
+        { "name": "providerLp", "isMut": true, "isSigner": false },
+        { "name": "tokenProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "amountA", "type": "u64" },
+        { "name": "amountB", "type": "u64" },
+        { "name": "minLpTokens", "type": "u64" }
+      ]
+    },
+    {
+      "name": "removeLiquidity",
+      "accounts": [
+        { "name": "provider", "isMut": false, "isSigner": true },
+        { "name": "pool", "isMut": true, "isSigner": false },
+        { "name": "lpMint", "isMut": true, "isSigner": false },
+        { "name": "providerLp", "isMut": true, "isSigner": false },
+        { "name": "tokenProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "lpAmount", "type": "u64" },
+        { "name": "minA", "type": "u64" },
+        { "name": "minB", "type": "u64" }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Pool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "publicKey" },
+          { "name": "tokenMintA", "type": "publicKey" },
+          { "name": "tokenMintB", "type": "publicKey" },
+          { "name": "vaultA", "type": "publicKey" },
+          { "name": "vaultB", "type": "publicKey" },
+          { "name": "lpMint", "type": "publicKey" },
+          { "name": "fee", "type": "u64" },
+          { "name": "totalLiquidity", "type": "u128" },
+          { "name": "bump", "type": "u8" },
+          { "name": "paused", "type": "bool" }
+        ]
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "SwapDirection",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          { "name": "AtoB" },
+          { "name": "BtoA" }
+        ]
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "SwapEvent",
+      "fields": [
+        { "name": "user", "type": "publicKey" },
+        { "name": "amountIn", "type": "u64" },
+        { "name": "amountOut", "type": "u64" },
+        { "name": "direction", "type": { "defined": "SwapDirection" } }
+      ]
+    },
+    {
+      "name": "LiquidityEvent",
+      "fields": [
+        { "name": "provider", "type": "publicKey" },
+        { "name": "amountA", "type": "u64" },
+        { "name": "amountB", "type": "u64" },
+        { "name": "lpTokens", "type": "u64" }
+      ]
+    }
+  ]
+}
