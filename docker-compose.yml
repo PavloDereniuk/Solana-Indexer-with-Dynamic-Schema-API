@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: indexer
+      POSTGRES_PASSWORD: indexer
+      POSTGRES_DB: solana_indexer
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U indexer']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - indexer-net
+
+  indexer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://indexer:indexer@postgres:5432/solana_indexer
+    volumes:
+      - ./idl:/app/idl:ro
+    command: ['node', 'dist/index.js', '--mode', 'indexer', '--idl', '/app/idl/sample_swap.json']
+    restart: unless-stopped
+    networks:
+      - indexer-net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://indexer:indexer@postgres:5432/solana_indexer
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./idl:/app/idl:ro
+    command: ['node', 'dist/index.js', '--mode', 'api', '--idl', '/app/idl/sample_swap.json']
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:3000/health || exit 1']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks:
+      - indexer-net
+
+volumes:
+  pgdata:
+
+networks:
+  indexer-net:
+    driver: bridge
