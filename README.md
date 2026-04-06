@@ -56,12 +56,80 @@ npx tsx src/index.ts --idl ./idl/your_program.json --program YOUR_PROGRAM_ID
 ```
 
 **IDL Parser** — reads Anchor IDL (v0.29 and v0.30+), normalizes to common format.
-**Schema Generator** — maps Anchor types to PostgreSQL columns, creates tables via Knex.
-**Borsh Decoder** — deserializes instruction args and account state from raw buffers.
+**Schema Generator** — maps Anchor types to PostgreSQL columns, creates tables dynamically via Knex.
+**Borsh Decoder** — deserializes instruction args and account state from raw buffers using 8-byte discriminators.
 **Batch Indexer** — indexes by signature list or slot range with configurable concurrency.
-**Realtime Indexer** — WebSocket subscription with cold start backfill.
-**State Manager** — checkpoint persistence, graceful shutdown on SIGINT/SIGTERM.
-**API** — Fastify REST with filtering, pagination, aggregation.
+**Realtime Indexer** — WebSocket subscription via `onLogs` with cold start backfill from last checkpoint.
+**State Manager** — checkpoint persistence in `indexer_state` table, graceful shutdown on SIGINT/SIGTERM.
+**API** — Fastify REST with multi-parameter filtering, cursor pagination, and time-based aggregation.
+
+## Reliability
+
+### RPC Retries with Exponential Backoff
+
+All RPC calls go through `withRetry()` — up to 3 retries with exponential backoff and jitter:
+
+| Attempt | Delay |
+|---|---|
+| 1 | ~1 000 – 1 500 ms |
+| 2 | ~2 000 – 2 500 ms |
+| 3 | ~4 000 – 4 500 ms |
+
+Formula: `baseMs × 2^attempt + random(0–500ms)`. Prevents thundering herd on RPC rate limits.
+
+### Checkpoint Persistence
+
+The indexer saves progress to the `indexer_state` table (program_id, last_slot, last_sig, mode, updated_at). On restart it reads the last checkpoint and resumes from that point — no re-processing.
+
+- **Batch mode**: checkpoint saved after every processed batch and every 100 slots in slot-range mode.
+- **Realtime mode**: checkpoint saved probabilistically (~10% of transactions) to reduce DB writes while still keeping recent progress.
+
+### Cold Start & Backfill
+
+When the realtime indexer starts:
+
+1. Load last checkpoint from `indexer_state`
+2. If no checkpoint exists → run full signature-based batch pass first
+3. If checkpoint exists → get current slot, calculate the gap
+4. If gap > 0 → backfill missed transactions via signature fetch (more reliable than slot-range for gaps)
+5. Switch to WebSocket `onLogs` subscription for new transactions
+
+Result: zero data gaps between restarts or crashes.
+
+### WebSocket Reconnect
+
+A health-check loop runs every 30 seconds. If `getSlot()` fails, the indexer assumes the WebSocket connection is dead, unsubscribes, and reconnects automatically. Combined with cold start backfill, this covers any events missed during downtime.
+
+### Graceful Shutdown
+
+On `SIGINT` / `SIGTERM`:
+1. Stops the realtime subscription (unsubscribes from WebSocket)
+2. Sets `stopped` flag to break batch loops mid-iteration
+3. Closes the database connection
+4. Exits cleanly
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `PROGRAM_ID` | — | Target Solana program address |
+| `IDL_PATH` | `./idl.json` | Path to Anchor IDL file |
+| `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | HTTP RPC endpoint |
+| `SOLANA_WS_URL` | `wss://api.mainnet-beta.solana.com` | WebSocket endpoint for realtime mode |
+| `DATABASE_URL` | `postgresql://indexer:indexer@localhost:5432/solana_indexer` | PostgreSQL connection string |
+| `BATCH_SIZE` | `100` | Transactions per batch request |
+| `CONCURRENCY` | `5` | Parallel transaction processing workers |
+| `START_SLOT` | — | Start slot for slot-range batch mode |
+| `API_PORT` | `3000` | API server port |
+| `API_HOST` | `0.0.0.0` | API server bind address |
+| `LOG_LEVEL` | `info` | Pino log level (debug/info/warn/error) |
+
+## Logging
+
+Structured JSON logging via [pino](https://github.com/pinojs/pino). Each module creates a child logger with a `mod` field (`rpc`, `realtime`, `batch`, `api`, etc.) for easy filtering.
+
+- **Development** (`NODE_ENV !== 'production'`): pretty-printed with colors via `pino-pretty`
+- **Production**: newline-delimited JSON — pipe to any log aggregator
 
 ## API
 
@@ -167,7 +235,9 @@ npx tsx src/index.ts --idl ./idl/prog.json --program PROG_ID
 
 **Manual Borsh decoder** — Anchor's BorshCoder needs the raw IDL format, we normalize v0.29/v0.30+ to a common format. Also wanted partial decode support for truncated buffers.
 
-**onLogs over onAccountChange** — catches all instruction invocations, not just state changes. Lower bandwidth. The downside is dropped events on reconnect, but cold start backfill covers the gap.
+**onLogs over onAccountChange** — catches all instruction invocations, not just state changes. Lower bandwidth. The downside is dropped events on reconnect, but cold start backfill covers the gap (see [Reliability](#reliability)).
+
+**Probabilistic checkpointing in realtime mode** — saving checkpoint on every transaction would double DB writes. Saving on ~10% keeps write overhead low while limiting re-processing to at most a few hundred transactions on crash.
 
 **Separate indexer/api services** — one can crash without taking down the other. Slightly more Docker complexity but worth it.
 
